@@ -224,7 +224,7 @@ export interface ObsidianViewer {
   pdfLoadingTask?: { promise: Promise<unknown> } | null;
 }
 
-/* The real viewer, what PDF++ calls PDFViewerChild. */
+/* The real viewer inside a PDF view. */
 export interface PdfViewerChild {
   containerEl: HTMLElement;
   file: TFile | null;

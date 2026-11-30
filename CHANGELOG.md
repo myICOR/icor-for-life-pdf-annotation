@@ -132,7 +132,7 @@ find. Larry's live diagnosis through the CLI.
 
 The first build, for Tom's test. An internal build: never tagged and never
 released; 0.1.1 is the first published version. Built on Flint's feasibility read of the
-1.13.7 bundle and Pax's Heptabase and PDF++ research.
+1.13.7 bundle and Pax's research.
 
 ### Added
 - **The highlight note.** One markdown note per highlight: `type:

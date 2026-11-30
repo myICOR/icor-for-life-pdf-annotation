@@ -1,5 +1,5 @@
 /* The area tool: Mod (Cmd on macOS, Ctrl elsewhere) plus drag on a page
- * draws a box, as Heptabase does; the "Draw area highlight" command arms
+ * draws a box; the "Draw area highlight" command arms
  * the next plain drag, which is the path on a phone and from the keyboard.
  * The box becomes a rect highlight with the text inside it as its quote
  * and a PNG of the region rendered from the page at twice the device
