@@ -1,0 +1,94 @@
+# ICOR PDF Annotation
+
+**Highlight a PDF and get a note, not a highlight.**
+
+Select text in a PDF, pick a colour, add your thought. What you get is a real
+note in your vault: the quote, and underneath it, what you made of it.
+
+Part of the [ICOR for Life](https://myicor.com) suite.
+
+## What it is for
+
+A highlight inside a PDF is a dead end. You can see it only by opening that
+PDF and scrolling to it, which means you will not see it again.
+
+A highlight that is a note can be linked, searched, collected on a Topic page
+and dropped on a canvas. The difference is not the highlighting; it is that
+six months later your Topic page can gather the passages from twenty PDFs
+without you opening any of them.
+
+**Add your own thought to the highlight.** A quote is someone else's sentence.
+A quote with your reaction under it is your note. That one line is the whole
+difference, and it costs five seconds at the only moment you will remember
+why you kept it.
+
+## Getting started
+
+Install and enable the plugin, then open any PDF in Obsidian.
+
+Select some text. A small toolbar appears: pick a colour, copy a link, or add
+a note. That is it.
+
+To capture a chart or a figure, hold Cmd, or Ctrl on Windows and Linux, and
+drag a box around it.
+
+## What you can do with a highlight
+
+- **Open it from a link**, straight back to its place in the PDF.
+- **Drag it onto a canvas**, where it becomes a card showing just the quote or
+  the captured image.
+- **See them all** in a sidebar for the open PDF.
+- **Search them** like any other note, because they are notes.
+
+Every highlight is painted back over the PDF, so the document still looks
+marked up when you return to it.
+
+## What it touches
+
+- **Creates one note per highlight** in your vault, and a PNG for a captured
+  area.
+- **Reads canvas files** so a dropped highlight lands correctly. It never
+  writes them.
+- **Never modifies the PDF.** Your original file is left exactly as it was.
+
+**It makes no network connection and starts no process.**
+
+## Good to know
+
+- **Desktop and mobile.** On a phone the toolbar is the only route, since the
+  PDF viewer has no context menu there.
+- **Beta.** If something looks off, open an issue.
+
+## Support
+
+What myICOR supports: the plugin as published in a tagged release, on the
+current version, installed from that release. Bugs go to this repo's issues,
+security reports to the process in `SECURITY.md`.
+
+What the community maintains: anything marked community-maintained, including
+community source adapters. We review it before it is merged. We do not support
+it, we cannot promise it keeps working, and it can be disabled or removed in
+any release.
+
+What is yours: your own changes, your fork, your local patch. Please reproduce
+the problem on a clean install of the current release before reporting it.
+
+## Licence
+
+Source available, not open source: this plugin is under the [PolyForm Shield License 1.0.0](LICENSE), held by Paperless Movement, S.L. (myICOR).
+
+In plain words:
+
+- **Use it for anything**: privately, at work, in your business, free of charge.
+- **Change it** for your own use, and share your changes with the people you help.
+- **Don't build a competing product or service on it**: no plugin, app, suite, course or coaching service, free or paid, that does what ICOR for Life or myICOR does. Coaching and setting up ICOR for Life for others is part of the myICOR membership.
+
+Versions released before 0.4.1 stay under the licence they were published with: the MIT License, and for releases before 0.2.0 the ICOR for Life Source-Available License (Code) v1.0.
+
+The licence covers the code only. "ICOR", "ICOR for Life", "myICOR" and
+"Paperless Movement" are trademarks of Paperless Movement, S.L.; a fork needs
+its own plugin id and name. See `TRADEMARK.md`.
+
+Contributions are welcome as pull requests under the same terms, the PolyForm Shield License 1.0.0, with a DCO sign-off on every commit. See `CONTRIBUTING.md`.
+
+Bundled third-party components keep their own licences and are not under this licence; see `THIRD-PARTY-NOTICES.md`.
