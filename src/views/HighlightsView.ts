@@ -102,6 +102,7 @@ export class HighlightsView extends ItemView {
   render(): void {
     const { contentEl } = this;
     contentEl.empty();
+    contentEl.removeClass('icor-pdfa-sidebar--empty');
     this.renderedFor = this.pdf?.path ?? null;
     const header = contentEl.createDiv({ cls: 'icor-pdfa-sidebar-header' });
     if (!this.pdf) {
@@ -132,6 +133,7 @@ export class HighlightsView extends ItemView {
   }
 
   private renderEmpty(parent: HTMLElement, pane: EmptyPane): void {
+    parent.addClass('icor-pdfa-sidebar--empty');
     const empty = parent.createDiv({ cls: 'icor-pdfa-empty' });
     const art = empty.createDiv({ cls: 'icor-pdfa-empty-art' });
     setIcon(art, pane.icon);
