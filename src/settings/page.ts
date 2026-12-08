@@ -2,9 +2,10 @@
  * here (the default colour as swatches), Viewer, and the folded Advanced last
  * (the highlights folder, debug logging). No Obsidian import: Obsidian's
  * classes reach the kit through useObsidian (the settings tab calls it), so
- * the tests draw this page in plain Node. Draws through the element (el.doc,
- * el.win), never the global document or window. */
-import { advanced, docOf, folderPicker, group, header, setRow, settingsPage, toggleRow } from '../icor-kit';
+ * the tests draw this page in plain Node. Draws through the element (Obsidian's
+ * createEl, createDiv and createSpan on the parent), never the global document
+ * or window. */
+import { advanced, folderPicker, group, header, setRow, settingsPage, toggleRow } from '../icor-kit';
 import type { KitSetting } from '../icor-kit';
 import { PAGE, SETTING_GROUPS, rowsIn } from './definitions';
 import type { ColourRow, SettingRow } from './definitions';
@@ -29,35 +30,20 @@ export const SWATCHES_CLASS = 'icor-pdfa-settings-swatches';
 /* The default colour as swatches (P2): one button per colour, the chosen one
    pressed and marked with a check (a fill, never a ring). */
 function swatches(s: KitSetting, r: ColourRow, ctx: PageContext): HTMLElement {
-  const doc = docOf(s.controlEl);
-  const wrap = doc.createElement('div');
-  wrap.className = SWATCHES_CLASS;
-  wrap.setAttribute('role', 'group');
-  wrap.setAttribute('aria-label', r.name);
-  s.controlEl.appendChild(wrap);
+  const wrap = s.controlEl.createDiv({ cls: SWATCHES_CLASS, attr: { role: 'group', 'aria-label': r.name } });
   const buttons: HTMLButtonElement[] = [];
   const press = (value: string): void => {
     for (const b of buttons) {
       const on = b.dataset.value === value;
       b.setAttribute('aria-pressed', String(on));
       b.textContent = '';
-      if (on) {
-        const check = doc.createElement('span');
-        check.className = 'icor-pdfa-settings-check';
-        b.appendChild(check);
-        ctx.icon?.(check, 'check');
-      }
+      if (on) ctx.icon?.(b.createSpan({ cls: 'icor-pdfa-settings-check' }), 'check');
     }
   };
   for (const [value, label] of Object.entries(r.options)) {
-    const b = doc.createElement('button');
-    b.type = 'button';
-    b.className = `icor-pdfa-swatch is-${value}`;
+    const b = wrap.createEl('button', { cls: `icor-pdfa-swatch is-${value}`, type: 'button', title: label, attr: { 'aria-label': label } });
     b.dataset.value = value;
-    b.setAttribute('aria-label', label);
-    b.title = label;
     b.addEventListener('click', () => { press(value); void ctx.set(r.key, value); });
-    wrap.appendChild(b);
     buttons.push(b);
   }
   press(String(ctx.settings[r.key]));

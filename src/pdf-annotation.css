@@ -80,8 +80,9 @@
   padding: var(--size-4-2);
 }
 
-/* With nothing to list, the pane is a column, so the empty state centres in it (INKLINERL, 1.4.0). */
-.icor-pdfa-sidebar:has(> .icor-pdfa-empty) {
+/* With nothing to list, the pane is a column, so the empty state centres in it (INKLINERL, 1.4.0). render() marks
+   the pane --empty when it draws the empty state. */
+.icor-pdfa-sidebar.icor-pdfa-sidebar--empty {
   display: flex;
   flex-direction: column;
 }
