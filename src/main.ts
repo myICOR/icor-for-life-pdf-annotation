@@ -7,27 +7,44 @@
  * the connected notes written back into the highlight note; and a
  * sidebar listing the highlights of the open PDF. What Obsidian does not
  * publish is reached through one guarded adapter (src/internals.ts). */
-import { Keymap, MarkdownView, Notice, Plugin, TFile } from 'obsidian';
+import { Keymap, MarkdownView, Notice, Plugin, TFile, getLinkpath } from 'obsidian';
 import { CanvasSync } from './canvas/CanvasSync';
 import { CanvasDrops } from './canvas/drop';
 import { VIEW_TYPE } from './constants';
 import { makeDragSource } from './drag';
+/** Context's part for a PDF (1.5.0). */
+export const HIGHLIGHTS_PART = 'pdf-highlights';
+import { contextPart, kitFor, nameSleepingTabs, type ContextPartHandle } from './icor-kit';
+/** The highlights tab's name and icon while Obsidian keeps it asleep (1.4.1). */
+const SLEEPING_NAME = Object.fromEntries([['title', 'PDF highlights'], ['icon', 'highlighter']]) as Record<'title' | 'icon', string>;
+import type { Kit } from './icor-kit';
 import { debugLog } from './log';
-import { notePreview } from './model/highlight';
+import { isHolder, linkTarget, notePreview } from './model/highlight';
 import type { Highlight, HighlightColor } from './model/highlight';
 import { buildEmbed, buildHighlightLink, buildNoteLink, nativeSubpath } from './model/links';
 import { copyText, openNoteForWriting } from './open';
 import { PdfRegistry } from './pdf/registry';
 import { registerHighlightCards } from './render/highlightCard';
-import { DEFAULT_SETTINGS, followFolders, normaliseSettings } from './settings/model';
+import { DEFAULT_SETTINGS, followFolders, highlightsHome, normaliseSettings } from './settings/model';
 import type { PdfaSettings } from './settings/model';
 import { PdfaSettingsTab } from './settings/SettingsTab';
 import { HighlightStore } from './store/HighlightStore';
 import { HighlightWriter } from './store/HighlightWriter';
-import { HighlightsView } from './views/HighlightsView';
+import { HighlightsView, drawHighlightsInto, type SidebarDeps } from './views/HighlightsView';
+import { updateGuard, type BreakingChange, type UpdateGuard } from './icor-kit';
+
+/** Breaking changes, oldest first (ICOR kit 1.12.0, the update guard): each says what changes in plain words, names the
+ *  files its migration touches (only those are backed up) and migrates only after the person's Continue. Empty: no
+ *  release has broken anything yet. */
+export const BREAKING_CHANGES: BreakingChange[] = [];
 
 export default class PdfAnnotationPlugin extends Plugin {
+  /** the update guard (kit 1.12.0): while it is `waiting`, keep the old behaviour and never write the new format */
+  guard!: UpdateGuard;
   override settings: PdfaSettings = { ...DEFAULT_SETTINGS };
+  /* The vault's structure (its schema, a note's type, a type's folder),
+     through the ICOR kit: read again the moment the schema changes. */
+  kit!: Kit;
   private store!: HighlightStore;
   private writer!: HighlightWriter;
   private sync!: CanvasSync;
@@ -35,14 +52,21 @@ export default class PdfAnnotationPlugin extends Plugin {
   private registry!: PdfRegistry;
   private lastPdf: TFile | null = null;
   private panelRevealed = false;
+  private highlightsPart: ContextPartHandle | null = null;
 
   override async onload(): Promise<void> {
-    const followed = await followFolders(normaliseSettings(await this.loadData()), (path) => this.app.vault.adapter.exists(path));
+    // 1.6.0: the update guard (kit 1.12.0), first: a breaking update tells what changes, backs up and waits for an OK
+    // before it touches a note.
+    this.guard = updateGuard(this, { changes: BREAKING_CHANGES, views: [VIEW_TYPE] });
+    await this.guard.check();
+    this.kit = kitFor(this.app, this);
+    await this.kit.load();
+    const followed = await followFolders(normaliseSettings(await this.loadData()), this.highlightsHome(), (path) => this.app.vault.adapter.exists(path));
     this.settings = followed.settings;
     if (followed.save) await this.saveSettings();
     const log = (message: string): void => this.log(message);
     this.store = new HighlightStore(this.app, log);
-    this.writer = new HighlightWriter(this.app, this.store, { highlightsFolder: () => this.settings.highlightsFolder, log });
+    this.writer = new HighlightWriter(this.app, this.store, { highlightsFolder: () => this.highlightsFolder(), typeOf: (file) => this.kit.typeOf(file), log });
     this.sync = new CanvasSync(this.app, this.store, this.writer, log);
     this.drops = new CanvasDrops(this, this.app, log);
     this.registry = new PdfRegistry({
@@ -59,7 +83,7 @@ export default class PdfAnnotationPlugin extends Plugin {
       log,
     });
 
-    this.registerView(VIEW_TYPE, (leaf) => new HighlightsView(leaf, {
+    const deps: SidebarDeps = {
       store: this.store,
       openHighlight: (h, evt) => void this.openHighlight(h, evt),
       openNote: (h) => void this.openNote(h),
@@ -70,7 +94,23 @@ export default class PdfAnnotationPlugin extends Plugin {
       dragSource: (el, h) => this.dragSource(el, h),
       imageUrl: (h) => this.imageUrl(h),
       preview: (h) => this.preview(h),
-    }));
+      holder: (pdf) => this.writer.holderOf(pdf),
+      openFile: (file) => void this.app.workspace.getLeaf(false).openFile(file),
+    };
+    // the old panel's view type stays registered (a saved tab never says "plugin no longer active"); Context's host
+    // closes that tab once the Highlights part below is registered (1.5.0, ICOR-71)
+    this.registerView(VIEW_TYPE, (leaf) => new HighlightsView(leaf, deps));
+    this.highlightsPart = contextPart(this, {
+      id: HIGHLIGHTS_PART, label: 'Highlights', views: ['pdf'], order: 10, replaces: [VIEW_TYPE],
+      label2: () => 'Highlights',
+      title: (ctx) => ctx.file?.basename ?? 'Highlights',
+      render: (el, ctx) => {
+        const f = ctx.file ? this.app.vault.getAbstractFileByPath(ctx.file.path) : null;
+        drawHighlightsInto(el, f instanceof TFile ? f : null, deps);
+      },
+    });
+    const unsub = this.store.subscribe(() => this.highlightsPart?.refresh());
+    this.register(() => unsub());
     this.addRibbonIcon('highlighter', 'Open highlights panel', () => void this.showSidebar());
     this.addSettingTab(new PdfaSettingsTab(this.app, this));
     registerHighlightCards(this, {
@@ -88,6 +128,8 @@ export default class PdfAnnotationPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on('layout-change', sweep));
     this.registerEvent(this.app.workspace.on('active-leaf-change', sweep));
     this.registerEvent(this.app.workspace.on('file-open', () => this.trackActivePdf()));
+    // 1.4.1: the highlights tab asleep after a reload or an update says "PDF highlights", not its view type
+    this.app.workspace.onLayoutReady(() => { nameSleepingTabs(this.app, { [VIEW_TYPE]: SLEEPING_NAME }); });
     this.app.workspace.onLayoutReady(() => {
       this.store.rebuild();
       this.sync.schedule();
@@ -99,6 +141,17 @@ export default class PdfAnnotationPlugin extends Plugin {
     this.registry.disposeAll();
     this.sync.dispose();
     this.store.dispose();
+  }
+
+  /* Where highlight notes go when the member has chosen no folder: from
+     the vault's schema, through the kit. */
+  highlightsHome(): string {
+    return highlightsHome((type) => this.kit.folderOf(type));
+  }
+
+  /* Where highlight notes go: the folder the member chose, else the home. */
+  highlightsFolder(): string {
+    return this.settings.highlightsFolder || this.highlightsHome();
   }
 
   async saveSettings(): Promise<void> {
@@ -216,6 +269,9 @@ export default class PdfAnnotationPlugin extends Plugin {
   }
 
   async showSidebar(): Promise<void> {
+    // 1.5.0: the highlights are Context's part for a PDF; with an ICOR host there, show them there
+    const reg = (window as unknown as { icorContext?: { owner: string | null } }).icorContext;
+    if (this.highlightsPart && reg?.owner) { this.highlightsPart.show({ open: true }); return; }
     const { workspace } = this.app;
     const existing = workspace.getLeavesOfType(VIEW_TYPE)[0];
     if (existing) {
@@ -335,6 +391,17 @@ export default class PdfAnnotationPlugin extends Plugin {
 
   /* ---------- Vault and cache events ---------- */
 
+  /* A document or a source changed: the PDF its `source_file` names gets
+     its highlights linked to it, and the sidebar's "From:" line follows. */
+  private holderChanged(file: TFile, frontmatter: Record<string, unknown> | undefined): void {
+    for (const view of this.sidebars()) view.render();
+    const target = linkTarget(frontmatter?.source_file) ?? linkTarget(frontmatter?.digital_location);
+    if (!target || !this.store.ready) return;
+    const pdf = this.app.metadataCache.getFirstLinkpathDest(getLinkpath(target), file.path);
+    if (!(pdf instanceof TFile) || pdf.extension !== 'pdf') return;
+    void this.writer.fillDocument(pdf).catch((e: unknown) => this.log(`document fill failed: ${String(e)}`));
+  }
+
   private registerVaultEvents(): void {
     const { vault, metadataCache } = this.app;
     this.registerEvent(
@@ -342,6 +409,7 @@ export default class PdfAnnotationPlugin extends Plugin {
         if (file.extension !== 'md') return;
         this.store.update(file, cache);
         this.sync.schedule();
+        if (isHolder(this.kit.typeOf(file))) this.holderChanged(file, cache?.frontmatter);
       }),
     );
     /* The first resolve after startup means every file is indexed. */

@@ -169,7 +169,7 @@ export interface PageViewport {
 export interface PdfPage {
   view: number[];
   getViewport(options: { scale: number; rotation?: number }): PageViewport;
-  render(options: { canvasContext: CanvasRenderingContext2D; viewport: PageViewport; transform?: number[] }): { promise: Promise<void> };
+  render(options: { canvasContext: CanvasRenderingContext2D; viewport: PageViewport; transform?: number[]; background?: string }): { promise: Promise<void> };
 }
 
 /* One character of the text layer with its rectangle in PDF user space,

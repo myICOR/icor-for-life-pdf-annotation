@@ -1,11 +1,15 @@
 # ICOR PDF Annotation
 
+**Beta.** ICOR for Life 3.0 is in beta: it shows how the ICOR methodology works in Obsidian, and it will change as we learn. An update can bring breaking changes; before a breaking update touches your notes, ICOR for Life tells you what changes, makes a backup and waits for your OK.
+
+**Works best with the ICOR for Life folder.** ICOR PDF Annotation is part of the ICOR for Life suite, and it is built for the free ICOR for Life folder: the scaffold with the folders, the schema, the templates and the AI instructions the plugins share. Get it at [myicor.com/obsidian](https://myicor.com/obsidian). In a vault without that folder, some features won't find what they expect, and things may not work as this README describes.
+
 **Highlight a PDF and get a note, not a highlight.**
 
 Select text in a PDF, pick a colour, add your thought. What you get is a real
 note in your vault: the quote, and underneath it, what you made of it.
 
-Part of the [ICOR for Life](https://myicor.com) suite.
+Part of the [ICOR for Life](https://myicor.com/obsidian) suite.
 
 ## What it is for
 
@@ -37,8 +41,16 @@ drag a box around it.
 - **Open it from a link**, straight back to its place in the PDF.
 - **Drag it onto a canvas**, where it becomes a card showing just the quote or
   the captured image.
-- **See them all** in a sidebar for the open PDF.
+- **See them all** in a sidebar for the open PDF, under the name of the note
+  the PDF belongs to ("From: ...").
+- **Find where it came from.** When a note in your vault keeps the PDF as its
+  file (a document you keep, or a source: the article or paper someone else
+  wrote), every highlight links to that note, so the note gathers its
+  highlights. Give the note its PDF later and the highlights follow.
 - **Search them** like any other note, because they are notes.
+- **Open the page without the plugin.** Every highlight note carries a plain
+  link, "Page 3 of ...", that opens the PDF at its page in Obsidian itself,
+  even with this plugin turned off.
 
 Every highlight is painted back over the PDF, so the document still looks
 marked up when you return to it.
@@ -47,8 +59,12 @@ marked up when you return to it.
 
 - **Creates one note per highlight** in your vault, and a PNG for a captured
   area.
-- **Reads canvas files** so a dropped highlight lands correctly. It never
-  writes them.
+- **Adds one link to your highlight notes** when a document or a source names
+  their PDF later: the link to that note, and only where none was set.
+- **Never writes canvas files.** Dropping a highlight on a canvas uses the
+  canvas itself. Which canvases a highlight sits on comes from
+  [ICOR Canvases](https://community.obsidian.md/plugins/icor-for-life-canvases)
+  when it is installed; without it, that part is simply left out.
 - **Never modifies the PDF.** Your original file is left exactly as it was.
 
 **It makes no network connection and starts no process.**
@@ -75,12 +91,12 @@ the problem on a clean install of the current release before reporting it.
 
 ## Part of the ICOR for Life suite
 
-ICOR PDF Annotation is one of the plugins of ICOR for Life: your life and work in Obsidian as plain markdown, organised by ICOR (Input, Control, Output, Refine). Each plugin works on its own. Together they work best, because they share one structure for your notes, one look and one place for your AI.
+ICOR PDF Annotation is one of the plugins of [ICOR for Life](https://myicor.com/obsidian): your life and work in Obsidian as plain markdown, organised by ICOR (Input, Control, Output, Refine). Each plugin works on its own. Together they work best, because they share one structure for your notes, one look and one place for your AI.
 
 - [ICOR Objects](https://github.com/myICOR/icor-for-life-objects): your notes as connected objects, each of the right type in its folder.
 - [ICOR Journal](https://github.com/myICOR/icor-for-life-journal): your journal entries as a calm journal you can browse.
 - [ICOR Planner](https://community.obsidian.md/plugins/icor-for-life-planner): your week on one board, with tasks, starred email and calendars.
-- [ICOR AI Chat](https://community.obsidian.md/plugins/icor-for-life-chat): a chat panel and bots that work from your vault.
+- [ICOR Agents](https://community.obsidian.md/plugins/icor-for-life-chat): a chat panel and bots that work from your vault.
 - [ICOR Connect](https://community.obsidian.md/plugins/icor-for-life-connect): your myICOR membership inside your vault.
 - [ICOR Canvases](https://community.obsidian.md/plugins/icor-for-life-canvases): ink, nested canvases, and where every note sits on them.
 - [ICOR Focus](https://community.obsidian.md/plugins/icor-for-life-focus): a map of where your attention goes.
@@ -91,7 +107,7 @@ ICOR PDF Annotation is one of the plugins of ICOR for Life: your life and work i
 - [ICOR Terminal](https://community.obsidian.md/plugins/icor-for-life-terminal): a real terminal inside your vault.
 - [ICOR Interface](https://community.obsidian.md/plugins/icor-for-life-interface): the vault's look in one place, drawn by the INKLINE theme.
 
-They are made for the ICOR for Life vault, which sets up the folders, the note types and the AI they share. Get it, and learn the ICOR way, at [myicor.com](https://myicor.com).
+They are made for the ICOR for Life vault, which sets up the folders, the note types and the AI they share. Get it, and learn the ICOR way, at [myicor.com/obsidian](https://myicor.com/obsidian).
 
 ## Licence
 

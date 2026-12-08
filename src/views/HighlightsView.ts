@@ -1,5 +1,6 @@
 /* The right-sidebar panel "PDF highlights": the highlights of the PDF in
- * the most recently active PDF tab, grouped by page. A row shows the
+ * the most recently active PDF tab, grouped by page, under the PDF's name
+ * and "From: <note>", the document or source that holds the PDF. A row shows the
  * color, the page, the quote (three lines) or the image, and the first
  * line of the note; a click scrolls the PDF to the highlight and flashes
  * it (opening the PDF first when it is not open); the actions under the
@@ -9,7 +10,7 @@ import { ItemView, Keymap, Menu, Platform, setIcon, setTooltip } from 'obsidian'
 import type { TFile, WorkspaceLeaf } from 'obsidian';
 import { VIEW_TYPE } from '../constants';
 import { buttonLike, markOwn } from '../dom';
-import { COLOR_NAMES, HIGHLIGHT_COLORS } from '../model/highlight';
+import { COLOR_NAMES, HIGHLIGHT_COLORS, fromLine } from '../model/highlight';
 import type { Highlight, HighlightColor } from '../model/highlight';
 import type { HighlightStore, Unsubscribe } from '../store/HighlightStore';
 
@@ -24,18 +25,33 @@ export interface SidebarDeps {
   dragSource(el: HTMLElement, h: Highlight): void;
   imageUrl(h: Highlight): string | null;
   preview(h: Highlight): Promise<string>;
+  /* The note that holds the PDF (a document or a source), and opening it. */
+  holder(pdf: TFile): TFile | null;
+  openFile(file: TFile): void;
 }
 
 export const DISPLAY_TEXT = 'PDF highlights';
-export const EMPTY_NO_PDF = 'Open a PDF to see its highlights here.';
 /* The modifier by platform; a phone has none, so it gets the command. */
 export function modifierName(): string {
   return Platform.isMacOS ? 'Cmd' : 'Ctrl';
 }
 
-export function emptyNoHighlights(): string {
-  return Platform.isMobile ? 'No highlights in this PDF yet. Select text, or run "Draw area highlight" for a box.' : `No highlights in this PDF yet. Select text or hold ${modifierName()} and drag a box.`;
+/* INKLINERL (1.4.0, ICOR-59): the empty pane says it in two lines, a title
+   and how to start, under a quiet line drawing; no button, nothing is owed.
+   The key is named bare, in the second text colour. */
+export interface EmptyPane {
+  icon: string;
+  title: string;
+  /* The how-to line in parts; a part with `key` is drawn as a bare key. */
+  how: { text?: string; key?: string }[];
 }
+
+export function emptyPane(o: { pdf: boolean; mobile: boolean; mac: boolean }): EmptyPane {
+  if (!o.pdf) return { icon: 'file-text', title: 'No PDF open', how: [{ text: 'Open a PDF to see its highlights here.' }] };
+  if (o.mobile) return { icon: 'file-text', title: 'No highlights yet', how: [{ text: 'Select text, or run Draw area highlight for a box.' }] };
+  return { icon: 'file-text', title: 'No highlights yet', how: [{ text: 'Select text, or hold ' }, { key: o.mac ? '⌘' : 'Ctrl' }, { text: ' and drag a box.' }] };
+}
+
 
 export class HighlightsView extends ItemView {
   private pdf: TFile | null = null;
@@ -90,13 +106,18 @@ export class HighlightsView extends ItemView {
     const header = contentEl.createDiv({ cls: 'icor-pdfa-sidebar-header' });
     if (!this.pdf) {
       header.setText(DISPLAY_TEXT);
-      contentEl.createDiv({ cls: 'icor-pdfa-empty', text: EMPTY_NO_PDF });
+      this.renderEmpty(contentEl, emptyPane({ pdf: false, mobile: Platform.isMobile, mac: Platform.isMacOS }));
       return;
     }
     header.setText(this.pdf.basename);
+    const holder = this.deps.holder(this.pdf);
+    if (holder) {
+      const from = buttonLike(contentEl.createDiv({ cls: 'icor-pdfa-sidebar-from icor-pdfa-sidebar-sub', text: fromLine(holder.basename) }), `Open ${holder.basename}`, () => this.deps.openFile(holder));
+      setTooltip(from, `Open ${holder.basename}`);
+    }
     const highlights = this.deps.store.forPdf(this.pdf.path);
     if (highlights.length === 0) {
-      contentEl.createDiv({ cls: 'icor-pdfa-empty', text: emptyNoHighlights() });
+      this.renderEmpty(contentEl, emptyPane({ pdf: true, mobile: Platform.isMobile, mac: Platform.isMacOS }));
       return;
     }
     const list = contentEl.createDiv({ cls: 'icor-pdfa-list' });
@@ -110,15 +131,34 @@ export class HighlightsView extends ItemView {
     }
   }
 
+  private renderEmpty(parent: HTMLElement, pane: EmptyPane): void {
+    const empty = parent.createDiv({ cls: 'icor-pdfa-empty' });
+    const art = empty.createDiv({ cls: 'icor-pdfa-empty-art' });
+    setIcon(art, pane.icon);
+    art.setAttribute('aria-hidden', 'true');
+    empty.createDiv({ cls: 'icor-pdfa-empty-title', text: pane.title });
+    const how = empty.createDiv({ cls: 'icor-pdfa-empty-how' });
+    for (const part of pane.how) {
+      if (part.key) how.createEl('kbd', { cls: 'icor-pdfa-empty-key', text: part.key });
+      else how.appendText(part.text ?? '');
+    }
+  }
+
   private renderRow(list: HTMLElement, h: Highlight): void {
     const row = list.createDiv({ cls: ['icor-pdfa-row', `is-${h.color}`] });
     row.setAttribute('data-icor-highlight', h.id);
     row.createSpan({ cls: 'icor-pdfa-dot' });
     const body = row.createDiv({ cls: 'icor-pdfa-row-body' });
-    body.createDiv({ cls: 'icor-pdfa-row-page', text: `Page ${h.page}${h.anchor === 'rect' ? ', area' : ''}` });
+    /* The page is the group's heading above; a row says only what it adds
+       (INKLINER: one dim subline at most). */
+    if (h.anchor === 'rect') body.createDiv({ cls: 'icor-pdfa-row-page', text: 'Area' });
     const url = h.anchor === 'rect' ? this.deps.imageUrl(h) : null;
     if (url) {
-      const img = body.createEl('img', { cls: 'icor-pdfa-row-thumb' });
+      /* The picture sits inside its own card, which clips it to the card's
+         corners: the picture never reaches past the card (review run 3,
+         #21). */
+      const card = body.createDiv({ cls: 'icor-pdfa-row-thumb-card' });
+      const img = card.createEl('img', { cls: 'icor-pdfa-row-thumb' });
       img.setAttribute('src', url);
       img.setAttribute('alt', h.quote || `Area on page ${h.page}`);
     }
@@ -176,4 +216,18 @@ export class HighlightsView extends ItemView {
     menu.addItem((item) => item.setTitle('Delete').setIcon('trash-2').onClick(() => this.deps.remove(h)));
     menu.showAtMouseEvent(evt);
   }
+}
+
+/* 1.5.0 (ICOR-71, spec "design - Agenda and Context sidebar"): the panel is Context's
+   Highlights part for a PDF. The same drawing, into the element Context hands over:
+   the part needs no leaf of its own, so the view's drawing runs on a body that has
+   only what render() reads (its content element, its PDF, its deps). */
+export function drawHighlightsInto(el: HTMLElement, pdf: TFile | null, deps: SidebarDeps): void {
+  const body = Object.create(HighlightsView.prototype) as { contentEl: HTMLElement; pdf: TFile | null; renderedFor: string | null; deps: SidebarDeps; render(): void };
+  body.contentEl = el;
+  body.pdf = pdf;
+  body.renderedFor = null;
+  body.deps = deps;
+  el.addClass('icor-pdfa-sidebar', 'icor-pdfa-sidebar--context');
+  body.render();
 }

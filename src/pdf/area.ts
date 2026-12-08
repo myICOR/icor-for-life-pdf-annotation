@@ -3,12 +3,14 @@
  * the next plain drag, which is the path on a phone and from the keyboard.
  * The box becomes a rect highlight with the text inside it as its quote
  * and a PNG of the region rendered from the page at twice the device
- * pixel ratio (once on a phone), renders one at a time. */
+ * pixel ratio (once on a phone), renders one at a time, on the page's
+ * white (see model/capture.ts). */
 import { Keymap, Notice, Platform } from 'obsidian';
 import type { Rect } from '../model/highlight';
 import { markOwn } from '../dom';
 import { cleanScannedQuote, normaliseRect } from '../model/highlight';
 import { rectHeight, rectWidth, viewRectToPdf, isMatrix } from '../model/rects';
+import { areaCrop, areaScale, composeArea } from '../model/capture';
 import { isPageView, targetElement } from '../internals';
 import type { PageView, PdfViewerChild } from '../internals';
 import { pageOf, textInRect, textItemsOf } from './selection';
@@ -28,7 +30,6 @@ export interface AreaDeps {
 }
 
 const MIN_SIZE = 6;
-const MAX_PIXELS = 12_000_000;
 
 export class AreaTool {
   private armed = false;
@@ -165,25 +166,21 @@ export class AreaTool {
     const pdfPage = pageView.pdfPage;
     if (!pdfPage) return null;
     const win = pageView.div.win;
-    const dpr = win.devicePixelRatio || 1;
-    let scale = Platform.isPhone ? dpr : 2 * dpr;
-    const pixels = rectWidth(rect) * rectHeight(rect) * scale * scale;
-    if (pixels > MAX_PIXELS) scale *= Math.sqrt(MAX_PIXELS / pixels);
+    const scale = areaScale(rect, win.devicePixelRatio || 1, Platform.isPhone);
     const viewport = pdfPage.getViewport({ scale, rotation: pageView.viewport.rotation });
-    const box = normaliseRect(viewport.convertToViewportRectangle(rect) as [number, number, number, number]);
-    const width = Math.max(1, Math.round(box[2] - box[0]));
-    const height = Math.max(1, Math.round(box[3] - box[1]));
-    /* Any document's canvas serves an offscreen render. */
+    if (!isMatrix(viewport.transform)) return null;
+    const crop = areaCrop(rect, viewport.transform);
+    /* Any document's canvas serves an offscreen render. An opaque canvas:
+       the picture never has a see-through pixel. */
     const canvas = createEl('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext('2d');
+    canvas.width = crop.width;
+    canvas.height = crop.height;
+    const context = canvas.getContext('2d', { alpha: false });
     if (!context) return null;
-    context.translate(-box[0], -box[1]);
-    await pdfPage.render({ canvasContext: context, viewport }).promise;
+    await composeArea(context, crop, (transform, background) => pdfPage.render({ canvasContext: context, viewport, transform, background }).promise);
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (!blob) return null;
-    this.deps.log(`area rendered: ${width} x ${height} at scale ${scale.toFixed(2)}`);
+    this.deps.log(`area rendered: ${crop.width} x ${crop.height} at scale ${scale.toFixed(2)}`);
     return blob.arrayBuffer();
   }
 }

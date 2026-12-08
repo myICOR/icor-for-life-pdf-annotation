@@ -38,7 +38,8 @@ export interface Highlight {
   notePath: string;
   /* The link target of `source_file` as written, without the brackets. */
   sourceFile: string;
-  /* The link target of `document`, the wrapper note, when there is one. */
+  /* The link target of `document`: the note that holds the PDF (a
+     document or a source), when there is one. */
   document: string | null;
   page: number;
   anchor: Anchor;
@@ -111,14 +112,53 @@ export function normaliseRect(r: [number, number, number, number]): Rect {
   return [Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])];
 }
 
+/* `rects` and `selection` are written as one line of text since 1.2.0
+   (independence audit, 2 Dec 2026): numbers inside a rectangle separated by
+   commas, rectangles separated by semicolons, `"72,700.5,540,712; 72,688,
+   300,700"`. Obsidian's Properties editor shows a list of lists as a type
+   mismatch and can flatten it when edited; a text value it keeps as it is.
+   Notes written before 1.2.0 hold the lists, and both forms are read. */
+export const RECT_SEPARATOR = '; ';
+export const NUMBER_SEPARATOR = ',';
+
+/* "1,2,3,4" to [1, 2, 3, 4], or null when it is not four finite numbers. */
+function quad(text: string): [number, number, number, number] | null {
+  const parts = text.split(NUMBER_SEPARATOR).map((p) => p.trim());
+  if (parts.length !== 4 || parts.some((p) => p === '')) return null;
+  const nums = parts.map(Number);
+  return isFinite4(nums) ? nums : null;
+}
+
+/* The text form of one rectangle or selection. */
+export function quadText(values: readonly number[]): string {
+  return values.map(num).join(NUMBER_SEPARATOR);
+}
+
+export function rectsText(rects: readonly Rect[]): string {
+  return rects.map(quadText).join(RECT_SEPARATOR);
+}
+
 function readRects(v: unknown): Rect[] {
-  if (!Array.isArray(v)) return [];
   const out: Rect[] = [];
-  for (const r of v) if (isFinite4(r)) out.push(normaliseRect(r));
+  if (typeof v === 'string') {
+    for (const part of v.split(';')) {
+      const r = quad(part);
+      if (r) out.push(normaliseRect(r));
+    }
+    return out;
+  }
+  if (!Array.isArray(v)) return [];
+  for (const r of v) {
+    /* A list flattened by an editor into strings: each "1,2,3,4" still
+       reads. */
+    const rect = isFinite4(r) ? r : typeof r === 'string' ? quad(r) : null;
+    if (rect) out.push(normaliseRect(rect));
+  }
   return out;
 }
 
-function readSelection(v: unknown): TextSelection | null {
+function readSelection(raw: unknown): TextSelection | null {
+  const v = typeof raw === 'string' ? quad(raw) : raw;
   if (!isFinite4(v)) return null;
   if (!v.every((n) => Number.isInteger(n) && n >= 0)) return null;
   return [v[0], v[1], v[2], v[3]];
@@ -150,6 +190,21 @@ export function isoLocal(d: Date): string {
 export function stampOf(d: Date): string {
   const p = (n: number): string => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+/* Moves `rects` and `selection` of a note written before 1.2.0 from lists
+   to the text form, in place, when the plugin writes that note anyway (a
+   colour, the canvas fields, the document). Nothing is rewritten only for
+   this. Values it cannot read are left as they are. */
+export function geometryAsText(fm: Record<string, unknown>): void {
+  if (Array.isArray(fm.rects)) {
+    const rects = readRects(fm.rects);
+    if (rects.length > 0) fm.rects = rectsText(rects);
+  }
+  if (Array.isArray(fm.selection)) {
+    const selection = readSelection(fm.selection);
+    if (selection) fm.selection = quadText(selection);
+  }
 }
 
 /* The highlight a frontmatter object describes, or null when the object is
@@ -208,6 +263,19 @@ export function quoteLine(h: Pick<Highlight, 'quote' | 'page' | 'anchor'>): stri
   return `> ${text} ^${QUOTE_BLOCK_ID}`;
 }
 
+/* A plain link that opens the PDF at the highlight's page in Obsidian
+   itself, with or without this plugin (independence audit, 2 Dec 2026):
+   core reads `#page=N` on a PDF link. The label says where it goes. */
+export function pageLinkLine(h: Pick<Highlight, 'sourceFile' | 'page'>): string {
+  const name = h.sourceFile.slice(h.sourceFile.lastIndexOf('/') + 1).replace(/\.pdf$/i, '');
+  return `[[${h.sourceFile}#page=${h.page}|Page ${h.page} of ${name}]]`;
+}
+
+/* True for a body line that is the page link (any label). */
+export function isPageLinkLine(line: string): boolean {
+  return /^\[\[[^\]|]+#page=\d+(\|[^\]]*)?\]\]\s*$/.test(line.trim());
+}
+
 export function imageLine(image: string): string {
   return `![[${image}]] ^${IMAGE_BLOCK_ID}`;
 }
@@ -222,8 +290,8 @@ export function buildFrontmatter(h: Highlight): string {
   if (h.document) lines.push(`document: ${yamlString(wikilink(h.document))}`);
   lines.push(`page: ${h.page}`);
   lines.push(`anchor: ${h.anchor}`);
-  if (h.anchor === 'selection' && h.selection) lines.push(`selection: [${h.selection.join(', ')}]`);
-  lines.push(`rects: [${h.rects.map((r) => `[${r.map(num).join(', ')}]`).join(', ')}]`);
+  if (h.anchor === 'selection' && h.selection) lines.push(`selection: ${yamlString(quadText(h.selection))}`);
+  lines.push(`rects: ${yamlString(rectsText(h.rects))}`);
   lines.push(`color: ${h.color}`);
   lines.push(`quote: ${yamlString(collapseWhitespace(h.quote))}`);
   if (h.anchor === 'rect' && h.image) lines.push(`image: ${yamlString(wikilink(h.image))}`);
@@ -236,13 +304,16 @@ export function buildFrontmatter(h: Highlight): string {
 }
 
 /* The body: the quote line, a blank line and the image line for a rect
-   highlight, a blank line, the Note heading, an empty line for the user.
-   The blank line keeps the image out of the blockquote: right under it,
-   Markdown's lazy continuation merges the two. Notes written before 0.2.1
-   have no blank line there, so every reader of the body takes both. */
+   highlight, a blank line and the page link, a blank line, the Note
+   heading, an empty line for the user. The blank lines keep the image and
+   the link out of the blockquote: right under it, Markdown's lazy
+   continuation merges them. Notes written before 0.2.1 have no blank line
+   there, and notes before 1.2.0 no page link, so every reader of the body
+   takes all three shapes. */
 export function buildBody(h: Highlight): string {
   const lines = [quoteLine(h)];
   if (h.anchor === 'rect' && h.image) lines.push('', imageLine(h.image));
+  lines.push('', pageLinkLine(h));
   lines.push('', NOTE_HEADING, '', '');
   return lines.join('\n');
 }
@@ -266,7 +337,7 @@ export function annotationText(text: string): string {
   if (body.startsWith(NOTE_HEADING)) return body.slice(NOTE_HEADING.length).trim();
   return body
     .split('\n')
-    .filter((l) => !/\^(quote|image)\s*$/.test(l))
+    .filter((l) => !/\^(quote|image)\s*$/.test(l) && !isPageLinkLine(l))
     .join('\n')
     .trim();
 }
@@ -367,7 +438,53 @@ export function sortRectsTopDown(rects: readonly Rect[]): Rect[] {
   return [...rects].sort((a, b) => b[3] - a[3] || a[0] - b[0]);
 }
 
-/* True when a document note's `source_file` or `digital_location` names
+/* The types of note that hold a PDF in `source_file`: a `document` (a
+   file you keep) or a `source` (what someone else made), each in the
+   folder the schema gives its type. A highlight's `document` links to that
+   note. A note's type is read through the ICOR kit (its `type` property;
+   templates are not notes), never from its folder. */
+export const HOLDER_TYPES: readonly string[] = ['document', 'source'];
+
+export interface HolderCandidate {
+  path: string;
+  /* The note's type, as the ICOR kit reads it. */
+  type: string | null;
+  frontmatter: Record<string, unknown> | null | undefined;
+}
+
+/* True when a note of this type holds a PDF: a document or a source. */
+export function isHolder(type: string | null | undefined): boolean {
+  return typeof type === 'string' && HOLDER_TYPES.includes(type);
+}
+
+/* The path of the note that holds this PDF: a document or a source whose
+   `source_file` (or, from older vaults, `digital_location`) names it.
+   Documents before sources, then by path, so the answer never depends on
+   the order the vault lists its files in. Null when no note holds it. */
+export function holderOf(candidates: Iterable<HolderCandidate>, pdfPath: string): string | null {
+  const found: { path: string; rank: number }[] = [];
+  for (const c of candidates) {
+    const fm = c.frontmatter;
+    if (!fm || !c.type || !isHolder(c.type)) continue;
+    if (!namesPdf(fm.source_file, pdfPath) && !namesPdf(fm.digital_location, pdfPath)) continue;
+    found.push({ path: c.path, rank: HOLDER_TYPES.indexOf(c.type) });
+  }
+  found.sort((a, b) => a.rank - b.rank || a.path.localeCompare(b.path));
+  return found[0]?.path ?? null;
+}
+
+/* The highlights that should link to their holder and do not yet: those
+   with no `document` at all. A `document` someone set by hand stays. */
+export function missingDocument(highlights: readonly Highlight[]): Highlight[] {
+  return highlights.filter((h) => !h.document);
+}
+
+/* The line under the PDF's name in the sidebar: the note it belongs to. */
+export function fromLine(title: string): string {
+  return `From: ${title}`;
+}
+
+/* True when a note's `source_file` or `digital_location` names
    this PDF: the same vault path, or the same file name. */
 export function namesPdf(value: unknown, pdfPath: string): boolean {
   const target = linkTarget(value);
