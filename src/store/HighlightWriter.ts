@@ -7,7 +7,7 @@
 import { TFile, TFolder, normalizePath } from 'obsidian';
 import type { App } from 'obsidian';
 import type { Anchor, Highlight, HighlightColor, Rect, TextSelection } from '../model/highlight';
-import { buildNoteText, isOwnImage, isoLocal, namesPdf, newId, sortRectsTopDown, stampOf, targetOf, wikilink } from '../model/highlight';
+import { buildNoteText, geometryAsText, holderOf, isOwnImage, isoLocal, linkTarget, missingDocument, newId, sortRectsTopDown, stampOf, targetOf, wikilink } from '../model/highlight';
 import { ancestors, folderFor, imageFileName, noteBaseName, uniquePath } from '../model/naming';
 import type { HighlightStore } from './HighlightStore';
 
@@ -25,6 +25,8 @@ export interface CreateInput {
 
 export interface WriterDeps {
   highlightsFolder(): string;
+  /* A note's type, from the ICOR kit. */
+  typeOf(file: TFile): string | null;
   log(message: string): void;
   now?(): Date;
 }
@@ -72,6 +74,7 @@ export class HighlightWriter {
     if (!file || h.color === color) return;
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
       fm.color = color;
+      geometryAsText(fm);
     });
     this.deps.log(`highlight recolored: ${file.path}`);
   }
@@ -84,6 +87,7 @@ export class HighlightWriter {
     await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
       fm.canvases = canvases.map(wikilink);
       fm.linked_notes = linkedNotes.map(wikilink);
+      geometryAsText(fm);
     });
     this.deps.log(`canvas fields written: ${file.path} (${canvases.length} canvases, ${linkedNotes.length} linked notes)`);
     return true;
@@ -108,17 +112,39 @@ export class HighlightWriter {
     return image instanceof TFile && isOwnImage(image.extension, image.basename, h) ? image : null;
   }
 
-  /* The `type: document` note whose `source_file` or `digital_location`
-     names this PDF, as a link target, when there is exactly such a note. */
+  /* The note that holds this PDF in its `source_file`: a document or a
+     source (its type from the ICOR kit), read from the metadata cache. */
+  holderOf(pdf: TFile): TFile | null {
+    const candidates = this.app.vault.getMarkdownFiles().map((note) => ({ path: note.path, type: this.deps.typeOf(note), frontmatter: this.app.metadataCache.getFileCache(note)?.frontmatter }));
+    const path = holderOf(candidates, pdf.path);
+    const file = path ? this.app.vault.getFileByPath(path) : null;
+    return file instanceof TFile ? file : null;
+  }
+
+  /* The holder as a link target, for a new highlight's `document`. */
   documentNoteFor(pdf: TFile): string | null {
-    const matches: string[] = [];
-    for (const note of this.app.vault.getMarkdownFiles()) {
-      const fm = this.app.metadataCache.getFileCache(note)?.frontmatter;
-      if (!fm || fm.type !== 'document') continue;
-      if (namesPdf(fm.source_file, pdf.path) || namesPdf(fm.digital_location, pdf.path)) matches.push(note.path);
+    const holder = this.holderOf(pdf);
+    return holder ? targetOf(holder.path) : null;
+  }
+
+  /* A document or a source that names its PDF later: the PDF's highlights
+     that have no `document` yet link to it. Returns how many it filled. */
+  async fillDocument(pdf: TFile): Promise<number> {
+    const holder = this.holderOf(pdf);
+    if (!holder) return 0;
+    const link = wikilink(targetOf(holder.path));
+    let filled = 0;
+    for (const h of missingDocument(this.store.forPdf(pdf.path))) {
+      const file = this.store.noteFileOf(h);
+      if (!file) continue;
+      await this.app.fileManager.processFrontMatter(file, (fm: Record<string, unknown>) => {
+        if (!linkTarget(fm.document)) fm.document = link;
+        geometryAsText(fm);
+      });
+      filled++;
     }
-    matches.sort((a, b) => a.localeCompare(b));
-    return matches[0] ? targetOf(matches[0]) : null;
+    if (filled) this.deps.log(`document filled on ${filled} highlight(s) of ${pdf.path}: ${link}`);
+    return filled;
   }
 
   /* How many notes other than `except` link to `path`. */

@@ -40,18 +40,19 @@ the development Mac on 2026-09-07:
 | `src/pdf/confirm.ts` | The delete confirmation, a Modal. | none |
 | `src/canvas/drop.ts` | The capture-phase drop on a canvas view that makes a card of one block. | `view.canvas`, `canvas.readonly`, `posFromEvt`, `createFileNode`, `dragManager.draggable` |
 | `src/drag.ts` | Every drag source: the file draggable plus the block subpath. | `dragManager.handleDrag`, `dragFile` |
-| `src/canvas/parse.ts` | Pure: one canvas file to the files each file card is connected to. | none (file format only) |
-| `src/canvas/format.ts` | Pure: the file format types. | none |
-| `src/canvas/CanvasSync.ts` | `canvases` and `linked_notes` kept fresh, debounced, written only on change. | none (`resolvedLinks`, `cachedRead`, `processFrontMatter` are public) |
+| `src/canvas/fields.ts` | Pure: ICOR Canvases' answers (`canvasesFor`, `placementsFor`) to `canvases` and `linked_notes`; whether Canvases' index has caught up. | none |
+| `src/suite.ts` | The one door to another ICOR for Life plugin's `api`, feature-detected. | none (`app.plugins` is read only here) |
+| `src/icor-kit/*` | The ICOR kit, copied from ICOR Objects by its `kit/sync.mjs` and never edited here (`test/icor-kit.verify.mjs` checks the copy): the vault's schema, a note's type, a type's folder. `main.ts` binds it with `kitFor(app, plugin)`. | none |
+| `src/canvas/CanvasSync.ts` | `canvases` and `linked_notes` kept fresh from ICOR Canvases' API, debounced, written only on change; nothing without Canvases. | none (`resolvedLinks`, `processFrontMatter` are public) |
 | `src/store/HighlightStore.ts` | Every highlight note from the metadata cache, per PDF, per page, per note, with `subscribe`. | none |
-| `src/store/HighlightWriter.ts` | Create, recolour, the canvas fields, delete; the document wrapper lookup. | none |
+| `src/store/HighlightWriter.ts` | Create, recolour, the canvas fields, delete; the lookup of the note that holds the PDF (a `document` or a `source`) and filling `document` when one names its PDF later. | none |
 | `src/model/highlight.ts` | Pure: the model, the frontmatter reader, the note text builder, the body helpers. | none |
 | `src/model/naming.ts` | Pure: folders and names. | none |
 | `src/model/links.ts` | Pure: the deep link, the note link, the embed, the subpath parser. | none |
 | `src/model/rects.ts` | Pure: the viewport transform both ways, merging per line, union. | none |
 | `src/render/highlightCard.ts` | The Markdown post-processor that styles the quote block and adds the source line. | none |
 | `src/views/HighlightsView.ts` | The sidebar view. | none |
-| `src/settings/*` | The settings model, the table, the declared settings tab. | none |
+| `src/settings/*` | The settings model (the highlights folder: the member's, else `highlightsHome` from the schema through the kit), the table, the page (drawn with the ICOR kit) and the settings tab, which hands Obsidian's search the same rows. | none |
 | `src/open.ts`, `src/log.ts`, `src/constants.ts` | Opening, copying, the two log channels, the names. | none |
 
 ## The private surface, member by member
@@ -106,25 +107,44 @@ note lands on the page; the plugin's own open path scrolls to the box).
 A highlight is one markdown note. The plugin writes the whole note once
 (`vault.create` with the text `buildNoteText` makes: the frontmatter in
 a fixed order, the quote line with the block id `quote`, a blank line and
-the image line with `image`, the `## Note` heading; notes from before 0.2.1
-have no blank line there and every reader of the body takes both) and afterwards changes only the
-frontmatter, through `fileManager.processFrontMatter`, so Obsidian's own
+the image line with `image`, a blank line and the page link
+`[[<pdf>#page=N|Page N of <pdf name>]]` that core opens at the page without
+this plugin, the `## Note` heading; notes from before 0.2.1 have no blank
+line there and notes from before 1.2.0 no page link, and every reader of
+the body takes all of them) and afterwards changes only the frontmatter, through `fileManager.processFrontMatter`, so Obsidian's own
 YAML handling keeps the user's fields and the body as they are. The index
 is the metadata cache: a note is a highlight when `type: pdf-highlight`
 and it has an id, a `source_file`, a page and a rectangle. `source_file`,
 `document`, `image`, `canvases` and `linked_notes` are wikilinks, so a
-rename anywhere is Obsidian's job.
+rename anywhere is Obsidian's job. `document` is the note whose
+`source_file` (or, from older vaults, `digital_location`) names the PDF:
+a `document` or a `source`, documents first, then by path (`holderOf`).
+When such a note changes and names its PDF, the PDF's highlights that have
+no `document` get it; one set by hand is never replaced.
+
+`rects` and `selection` are one line of text since 1.2.0
+(`"72,640.2,402.5,654.9; 72,620,300,634"`, `"16,0,18,42"`): Obsidian's
+Properties editor shows a list of lists as a type mismatch and can flatten
+it. The reader takes the text, the old lists and a list flattened into
+strings; a note written before 1.2.0 gets the text form the next time the
+plugin writes its frontmatter anyway (`geometryAsText`), never only for
+that.
 
 The image of a drawn box is a PNG at the path
 `fileManager.getAvailablePathForAttachment` returns for the note, named
 `<pdf slug>-p<page>-<id>.png`.
 
 The canvas fields: on every relevant change (a canvas file modified,
-created, renamed or deleted; a highlight note changed) the sync walks the
-vault's canvas files, skips the ones the metadata cache says link no
-highlight note, parses the rest (cached by modification time), computes
-`canvases` and `linked_notes` for every highlight and writes a note only
-when its values differ. The write comes back through the cache into the
+created, renamed or deleted; a highlight note changed) the sync asks ICOR
+Canvases (`app.plugins.plugins["icor-for-life-canvases"].api`, 1.1.0 or
+newer): `canvasesFor(note)` for `canvases`, `placementsFor(note)` for the
+files its cards connect to (`linked_notes`). The plugin no longer carries
+its own canvas parser. Without Canvases nothing is read or written and the
+fields keep what they held. A pass first checks that Canvases' index agrees
+with the metadata cache (every canvas that links a highlight note is among
+the canvases Canvases names for it); until it does, the pass waits and
+retries, so a pass at startup never empties the fields. It writes a note
+only when its values differ. The write comes back through the cache into the
 store, which schedules the sync again, which computes the same values
 and writes nothing.
 

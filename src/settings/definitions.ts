@@ -1,54 +1,67 @@
-/* The settings page as data. The settings tab's `getSettingDefinitions()`
- * draws from this table, and the tests read it to prove every setting has
- * exactly one row. */
+/* The settings page as data (1.3.0: the ICOR kit's settings page). Every word
+ * a member reads is here, so the tests can hold it to the INKLINER rules: a
+ * label of two to four words, a subline of one line (at most 70 characters),
+ * an "i" of at most 240, no jargon outside Advanced, British spelling. The
+ * page is drawn by page.ts; the settings tab hands Obsidian's search the same
+ * rows (SettingsTab.ts). */
 import { COLOR_NAMES } from '../model/highlight';
 import type { PdfaSettings } from './model';
+import type { SearchRow } from '../icor-kit';
 
-export type SettingGroup = 'Highlights' | 'Viewer' | 'Advanced';
+/* The groups in page order: Start here first, then the viewer, and the
+   folded Advanced last. */
+export type SettingGroup = 'Start here' | 'Viewer' | 'Advanced';
 
-export interface ToggleRow {
-  type: 'toggle';
+export const SETTING_GROUPS: readonly SettingGroup[] = ['Start here', 'Viewer', 'Advanced'];
+
+interface RowBase {
   group: SettingGroup;
   key: keyof PdfaSettings;
+  /* two to four words, sentence case */
   name: string;
-  desc: string;
+  /* one line, at most 70 characters: what the setting does */
+  sub: string;
+  /* the "i": at most 240 characters */
+  info?: string;
 }
 
-export interface DropdownRow {
-  type: 'dropdown';
-  group: SettingGroup;
-  key: keyof PdfaSettings;
-  name: string;
-  desc: string;
+export interface ToggleRow extends RowBase {
+  type: 'toggle';
+}
+
+/* The colours: swatches on the page, a dropdown in the search results. */
+export interface ColourRow extends RowBase {
+  type: 'colour';
   options: Record<string, string>;
 }
 
-export interface FolderRow {
+/* A folder: the kit's folder picker on the page, Obsidian's folder control
+   in the search results. */
+export interface FolderRow extends RowBase {
   type: 'folder';
-  group: SettingGroup;
-  key: keyof PdfaSettings;
-  name: string;
-  desc: string;
 }
 
-export type SettingRow = ToggleRow | DropdownRow | FolderRow;
+export type SettingRow = ToggleRow | ColourRow | FolderRow;
 
-export const SETTING_GROUPS: readonly SettingGroup[] = ['Highlights', 'Viewer', 'Advanced'];
+export const PAGE = {
+  title: 'PDF Annotation',
+  lede: 'Highlight a PDF and keep a note for each.',
+  icon: 'highlighter',
+  links: [
+    { label: 'How it works', href: 'https://myicor.com/obsidian' },
+    { label: 'What\'s new', href: 'https://github.com/myICOR/icor-for-life-pdf-annotation/releases' },
+  ],
+  advancedSub: 'The highlights folder and logs',
+} as const;
 
 export const SETTING_ROWS: readonly SettingRow[] = [
   {
-    type: 'folder',
-    group: 'Highlights',
-    key: 'highlightsFolder',
-    name: 'Highlights folder',
-    desc: 'Where highlight notes are created: one folder per PDF under this one, named after the PDF. Folders are created when the first highlight needs them. Notes moved elsewhere keep working.',
-  },
-  {
-    type: 'dropdown',
-    group: 'Highlights',
+    type: 'colour',
+    group: 'Start here',
     key: 'defaultColor',
-    name: 'Default color',
-    desc: 'The color of the next highlight after this setting changes. The toolbar remembers the last color you picked from then on.',
+    name: 'Default colour',
+    sub: 'The colour of your next highlight.',
+    info: 'After that, the toolbar remembers the last colour you picked.',
     options: COLOR_NAMES,
   },
   {
@@ -56,28 +69,38 @@ export const SETTING_ROWS: readonly SettingRow[] = [
     group: 'Viewer',
     key: 'selectionToolbar',
     name: 'Toolbar on selection',
-    desc: 'Show the small toolbar above a text selection in a PDF: the colors, copy link, add note. Off, the commands still work on the current selection.',
+    sub: 'Colours, copy link and add note above selected text.',
+    info: 'Off, the commands still work on what you have selected.',
   },
   {
     type: 'toggle',
     group: 'Viewer',
     key: 'openPanelOnPdf',
-    name: 'Open the highlights panel when a PDF opens',
-    desc: 'Reveals the "PDF highlights" panel in the right sidebar the first time a PDF becomes active in a session. The panel follows the active PDF from then on. The ribbon icon and the button in the PDF toolbar open it at any time.',
+    name: 'Open highlights panel',
+    sub: 'Shows your highlights beside the PDF.',
+    info: 'The panel opens in the right sidebar the first time you open a PDF, and follows the PDF you are reading from then on. The ribbon icon and the button in the PDF toolbar open it at any time.',
   },
   {
     type: 'toggle',
     group: 'Viewer',
     key: 'hoverCards',
     name: 'Hover cards',
-    desc: 'Show the first lines of the note when the pointer rests on a painted highlight.',
+    sub: 'The first lines of the note when you rest on a highlight.',
+  },
+  {
+    type: 'folder',
+    group: 'Advanced',
+    key: 'highlightsFolder',
+    name: 'Use another folder',
+    sub: 'Where highlight notes go, one folder per PDF.',
+    info: 'By default your vault\'s structure names the highlights folder, so you never need to set it. Folders are made when the first highlight needs them; notes moved elsewhere keep working.',
   },
   {
     type: 'toggle',
     group: 'Advanced',
     key: 'debug',
     name: 'Debug logging',
-    desc: 'Writes what the plugin did (views wired, notes written, index rebuilt) to the developer console. Never the text of a note or a PDF.',
+    sub: 'Writes what the plugin did to the developer console. Never note text.',
   },
 ];
 
@@ -87,4 +110,16 @@ export function settingKeys(): (keyof PdfaSettings)[] {
 
 export function rowsIn(group: SettingGroup): SettingRow[] {
   return SETTING_ROWS.filter((r) => r.group === group);
+}
+
+/* Every setting as Obsidian 1.13+'s settings search lists it (ICOR kit 1.1.4,
+   searchableSettings): the page's rows, by the same name and subline, with
+   the control Obsidian draws in a search result (the colours as a dropdown,
+   the folder as Obsidian's folder control). */
+export function searchRows(): SearchRow[] {
+  return SETTING_ROWS.map((row) => ({
+    name: row.name,
+    sub: row.sub,
+    control: row.type === 'colour' ? { type: 'dropdown', key: row.key, options: row.options } : { type: row.type, key: row.key },
+  }));
 }
