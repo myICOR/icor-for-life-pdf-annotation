@@ -10,7 +10,7 @@
  * waits and tries again, so a startup pass never empties the fields. The
  * write goes through the metadata cache back into the store, which calls
  * this again, computes the same values, and writes nothing. */
-import { TFile, debounce } from 'obsidian';
+import { TFile, debounce, Notice } from 'obsidian';
 import type { App } from 'obsidian';
 import type { Highlight } from '../model/highlight';
 import type { HighlightStore } from '../store/HighlightStore';
@@ -89,7 +89,13 @@ export class CanvasSync {
     const canvasesFor = (path: string): string[] => api.canvasesFor(path) ?? [];
     if (!indexAgrees(this.app.metadataCache.resolvedLinks, notePaths, canvasesFor)) {
       if (this.retries++ < MAX_RETRIES) this.retry();
-      else this.log('canvas sync: ICOR Canvases has not finished reading the canvases; trying again at the next change');
+      else if (this.retries === MAX_RETRIES + 1 && !this.disposed) {
+        const message = createFragment();
+        message.append('Canvas links may be out of date while Canvases finishes indexing. ');
+        const retry = message.createEl('button', { text: 'Retry' });
+        const notice = new Notice(message, 10000);
+        retry.addEventListener('click', () => { notice.hide(); this.retries = 0; this.schedule(); });
+      }
       return;
     }
     this.retries = 0;
